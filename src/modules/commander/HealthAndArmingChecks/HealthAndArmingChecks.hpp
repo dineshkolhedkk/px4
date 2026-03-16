@@ -45,6 +45,9 @@
 #include "checks/armPermissionCheck.hpp"
 #include "checks/baroCheck.hpp"
 #include "checks/cpuResourceCheck.hpp"
+#if CONFIG_NAVIGATOR_ADSB
+#include "checks/daaCheck.hpp"
+#endif // CONFIG_NAVIGATOR_ADSB
 #include "checks/distanceSensorChecks.hpp"
 #include "checks/opticalFlowCheck.hpp"
 #include "checks/escCheck.hpp"
@@ -136,6 +139,9 @@ private:
 	ArmPermissionChecks _arm_permission_checks;
 	BaroChecks _baro_checks;
 	CpuResourceChecks _cpu_resource_checks;
+#if CONFIG_NAVIGATOR_ADSB
+	DaaChecks _daa_checks;
+#endif // CONFIG_NAVIGATOR_ADSB
 	DistanceSensorChecks _distance_sensor_checks;
 	OpticalFlowCheck _optical_flow_check;
 	EscChecks _esc_checks;
@@ -179,6 +185,9 @@ private:
 		&_arm_permission_checks,
 		&_baro_checks,
 		&_cpu_resource_checks,
+#if CONFIG_NAVIGATOR_ADSB
+		&_daa_checks,
+#endif // CONFIG_NAVIGATOR_ADSB
 		&_distance_sensor_checks,
 		&_optical_flow_check,
 		&_esc_checks,
