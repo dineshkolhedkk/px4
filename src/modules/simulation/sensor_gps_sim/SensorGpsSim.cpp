@@ -101,8 +101,8 @@ void SensorGpsSim::check_failure_injections()
 		bool handled = false;
 		bool supported = false;
 
-		const int failure_unit = static_cast<int>(vehicle_command.param1 + 0.5f);
-		const int failure_type = static_cast<int>(vehicle_command.param2 + 0.5f);
+		const int failure_unit = static_cast<int>(lroundf(vehicle_command.param1));
+		const int failure_type = static_cast<int>(lroundf(vehicle_command.param2));
 
 		if (failure_unit == vehicle_command_s::FAILURE_UNIT_SENSOR_GPS) {
 			handled = true;
@@ -166,30 +166,11 @@ void SensorGpsSim::Run()
 		vehicle_global_position_s vehicle_global_position{};
 		_vehicle_global_position_groundtruth_sub.copy(&vehicle_global_position);
 
-		// Correlated Markov process position noise (matching GZBridge model)
-		_gps_pos_noise_n = _pos_markov_time * _gps_pos_noise_n +
-				   _pos_random_walk * generate_wgn() * _pos_noise_amplitude;
+		double latitude = vehicle_global_position.lat + math::degrees((double)generate_wgn() * 0.2 / CONSTANTS_RADIUS_OF_EARTH);
+		double longitude = vehicle_global_position.lon + math::degrees((double)generate_wgn() * 0.2 / CONSTANTS_RADIUS_OF_EARTH);
+		double altitude = (double)(vehicle_global_position.alt + (generate_wgn() * 0.5f));
 
-		_gps_pos_noise_e = _pos_markov_time * _gps_pos_noise_e +
-				   _pos_random_walk * generate_wgn() * _pos_noise_amplitude;
-
-		_gps_pos_noise_d = _pos_markov_time * _gps_pos_noise_d +
-				   _pos_random_walk * generate_wgn() * _pos_noise_amplitude * 1.5f;
-
-		const double latitude = vehicle_global_position.lat + math::degrees((double)_gps_pos_noise_n / CONSTANTS_RADIUS_OF_EARTH);
-		const double longitude = vehicle_global_position.lon + math::degrees((double)_gps_pos_noise_e / CONSTANTS_RADIUS_OF_EARTH);
-		const double altitude = (double)(vehicle_global_position.alt + _gps_pos_noise_d);
-
-		_gps_vel_noise_n = _vel_markov_time * _gps_vel_noise_n +
-				   _vel_noise_density * generate_wgn() * _vel_noise_amplitude;
-
-		_gps_vel_noise_e = _vel_markov_time * _gps_vel_noise_e +
-				   _vel_noise_density * generate_wgn() * _vel_noise_amplitude;
-
-		_gps_vel_noise_d = _vel_markov_time * _gps_vel_noise_d +
-				   _vel_noise_density * generate_wgn() * _vel_noise_amplitude * 1.2f;
-
-		const Vector3f gps_vel = Vector3f{vehicle_local_position.vx + _gps_vel_noise_n, vehicle_local_position.vy + _gps_vel_noise_e, vehicle_local_position.vz + _gps_vel_noise_d};
+		Vector3f gps_vel = Vector3f{vehicle_local_position.vx, vehicle_local_position.vy, vehicle_local_position.vz};// + noiseGauss3f(0.06f, 0.077f, 0.158f);
 
 		// device id
 		device::Device::DeviceId device_id;
@@ -303,5 +284,5 @@ int SensorGpsSim::print_usage(const char *reason)
 
 extern "C" __EXPORT int sensor_gps_sim_main(int argc, char *argv[])
 {
-	return ModuleBase::main(SensorGpsSim::desc, argc, argv);
+	return SensorGpsSim::main(SensorGpsSim::desc, argc, argv);
 }

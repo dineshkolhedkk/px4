@@ -373,8 +373,8 @@ void Sih::check_failure_injections()
 		bool handled = false;
 		bool supported = false;
 
-		const int failure_unit = static_cast<int>(vehicle_command.param1 + 0.5f);
-		const int failure_type = static_cast<int>(vehicle_command.param2 + 0.5f);
+		const int failure_unit = static_cast<int>(lroundf(vehicle_command.param1));
+		const int failure_type = static_cast<int>(lroundf(vehicle_command.param2));
 
 		if (failure_unit == vehicle_command_s::FAILURE_UNIT_SENSOR_AIRSPEED) {
 			handled = true;
@@ -925,7 +925,7 @@ void Sih::reconstruct_sensors_signals(const hrt_abstime &time_now_us)
 	Vector3f accel_noise;
 	Vector3f gyro_noise;
 
-	if (_T_B.longerThan(FLT_EPSILON)) {
+	if (false && _T_B.longerThan(FLT_EPSILON)) { // too much noise at least for the low update rate O.O
 		accel_noise = noiseGauss3f(0.5f, 1.7f, 1.4f);
 		gyro_noise = noiseGauss3f(0.14f, 0.07f, 0.03f);
 
