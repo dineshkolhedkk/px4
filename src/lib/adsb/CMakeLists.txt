@@ -31,14 +31,26 @@
 #
 ############################################################################
 
-px4_add_library(adsb AdsbConflict.cpp
-		f3442_standard/DaaF3442.cpp
-		crosstrack_based_daa/DaaCrosstrack.cpp)
+set(adsb_srcs
+	AdsbConflict.cpp
+)
+
+if(CONFIG_NAVIGATOR_ADSB_F3442)
+	list(APPEND adsb_srcs f3442_standard/DaaF3442.cpp)
+else()
+	list(APPEND adsb_srcs crosstrack_based_daa/DaaCrosstrack.cpp)
+endif()
+
+px4_add_library(adsb ${adsb_srcs})
 set_property(GLOBAL APPEND PROPERTY PX4_MODULE_CONFIG_FILES ${CMAKE_CURRENT_SOURCE_DIR}/parameters.yaml)
 
 target_link_libraries(adsb PUBLIC geo)
 
 
 px4_add_functional_gtest(SRC AdsbConflictTest.cpp LINKLIBS adsb)
-px4_add_functional_gtest(SRC f3442_standard/DaaF3442Test.cpp LINKLIBS adsb)
-px4_add_functional_gtest(SRC crosstrack_based_daa/DaaCrosstrackTest.cpp LINKLIBS adsb)
+
+if(CONFIG_NAVIGATOR_ADSB_F3442)
+	px4_add_functional_gtest(SRC f3442_standard/DaaF3442Test.cpp LINKLIBS adsb)
+else()
+	px4_add_functional_gtest(SRC crosstrack_based_daa/DaaCrosstrackTest.cpp LINKLIBS adsb)
+endif()
