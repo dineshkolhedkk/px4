@@ -57,6 +57,21 @@ set(NAVIGATOR_SOURCES
 	mission_feasibility_checker.cpp
 	geofence.cpp)
 
+set(NAVIGATOR_DEPENDS
+	dataman_client
+	geo
+	adsb
+	geofence_breach_avoidance
+	motion_planning
+	mission_feasibility_checker
+	rtl_time_estimator)
+
+if(CONFIG_NAVIGATOR_GEOFENCE_AVOIDANCE)
+	list(APPEND NAVIGATOR_SOURCES rtl_geofence_avoidance_helper.cpp)
+	# geofence_utils (polygon offsetting / visibility graph) is only used by the planner
+	list(APPEND NAVIGATOR_DEPENDS geofence_utils geofence_avoidance_planner)
+endif()
+
 if(CONFIG_MODE_NAVIGATOR_VTOL_TAKEOFF)
 	set(NAVIGATOR_SOURCES
 		${NAVIGATOR_SOURCES}
@@ -75,11 +90,5 @@ px4_add_module(
 		rtl_params.yaml
 		vtol_takeoff_params.yaml
 	DEPENDS
-		dataman_client
-		geo
-		adsb
-		geofence_breach_avoidance
-		motion_planning
-		mission_feasibility_checker
-		rtl_time_estimator
+		${NAVIGATOR_DEPENDS}
 	)
