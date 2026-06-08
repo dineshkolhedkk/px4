@@ -45,13 +45,25 @@
 #include <px4_platform_common/tasks.h>
 #include <drivers/drv_hrt.h>
 
+#include <sched.h>
 #include <semaphore.h>
 #include <time.h>
 #include <string.h>
 #include <errno.h>
 #include "hrt_work.h"
 
-// Voxl board specific API definitions to get time
+// Debug aid: walk the hrt callout queue after every modification and abort on
+// structural corruption (tail unreachable from head, flink dangling, tail with
+// non-null flink, cycles). Silent on success — only fires at the moment of a
+// tear, so timing is not perturbed in normal runs. Intended for hunting HRT
+// queue corruption; leave disabled by default.
+// #define HRT_DEBUG_QUEUE_INTEGRITY_CHECK 1
+#if defined(HRT_DEBUG_QUEUE_INTEGRITY_CHECK)
+#include <cstdio>
+#include <cstdlib>
+#endif
+
+// Voxl2 board specific API definitions to get time offset
 #if defined(CONFIG_MUORB_APPS_SYNC_TIMESTAMP)
 #include "fc_sensor.h"
 #endif
@@ -81,7 +93,14 @@ const uint16_t latency_bucket_count = LATENCY_BUCKET_COUNT;
 const uint16_t latency_buckets[LATENCY_BUCKET_COUNT] = { 1, 2, 5, 10, 20, 50, 100, 1000 };
 __EXPORT uint32_t latency_counters[LATENCY_BUCKET_COUNT + 1];
 
-static px4_sem_t 	_hrt_lock;
+// Recursive mutex so hrt_call_invoke() can hold it across callbacks that may
+// re-enter hrt_call_* on the same thread (e.g. a callout that reschedules
+// itself). On NuttX this is implicit: the equivalent code there uses
+// enter_critical_section(), which is a nestable IRQ-disable counter. On POSIX
+// we need PTHREAD_MUTEX_RECURSIVE to get matching semantics — without it we'd
+// have to unlock around callbacks, which leaks the queue to other threads and
+// causes list corruption under load.
+static pthread_mutex_t	_hrt_lock;
 static struct work_s	_hrt_work;
 
 static void hrt_latency_update();
@@ -91,14 +110,106 @@ static void hrt_call_invoke();
 
 static void hrt_lock()
 {
-	// loop as the wait may be interrupted by a signal
-	do {} while (px4_sem_wait(&_hrt_lock) != 0);
+	pthread_mutex_lock(&_hrt_lock);
 }
 
 static void hrt_unlock()
 {
-	px4_sem_post(&_hrt_lock);
+	pthread_mutex_unlock(&_hrt_lock);
 }
+
+#if defined(HRT_DEBUG_QUEUE_INTEGRITY_CHECK)
+// Dump chain + tail details and abort. Called by hrt_check_queue on corruption.
+static void hrt_corruption_dump(const char *where, const char *reason,
+				const struct hrt_call *subject)
+{
+	fprintf(stderr, "HRT CORRUPTION at %s: %s (subject=%p)\n",
+		where, reason, (const void *)subject);
+	fprintf(stderr, "  head=%p tail=%p\n",
+		(void *)callout_queue.head, (void *)callout_queue.tail);
+
+	// Dump the reachable chain from head (bounded).
+	struct sq_entry_s *n = callout_queue.head;
+	int i = 0;
+	constexpr int kDumpMax = 64;
+
+	while (n != nullptr && i < kDumpMax) {
+		const struct hrt_call *c = (const struct hrt_call *)n;
+		fprintf(stderr, "  [%d] @%p flink=%p deadline=%llu period=%llu callout=%p arg=%p\n",
+			i, (const void *)c, (void *)c->link.flink,
+			(unsigned long long)c->deadline, (unsigned long long)c->period,
+			(void *)c->callout, c->arg);
+		n = n->flink;
+		++i;
+	}
+
+	// Dump tail's fields for comparison.
+	if (callout_queue.tail != nullptr) {
+		const struct hrt_call *t = (const struct hrt_call *)callout_queue.tail;
+		fprintf(stderr, "  tail @%p flink=%p deadline=%llu period=%llu callout=%p arg=%p\n",
+			(const void *)t, (void *)t->link.flink,
+			(unsigned long long)t->deadline, (unsigned long long)t->period,
+			(void *)t->callout, t->arg);
+	}
+
+	std::abort();
+}
+
+// Walk the callout queue and abort on structural corruption. Must be called
+// while holding _hrt_lock. No-op when queue is empty. Aborts (SIGABRT, core
+// dump) on the first inconsistency so we catch the tear at the moment it
+// happens. Silent on success — no logging, so timing isn't perturbed.
+static void hrt_check_queue(const char *where, const struct hrt_call *subject)
+{
+	constexpr int kMaxNodes = 256; // sanity bound; real queue is ~20
+
+	struct sq_entry_s *head = callout_queue.head;
+	struct sq_entry_s *tail = callout_queue.tail;
+
+	if (head == nullptr) {
+		if (tail != nullptr) {
+			hrt_corruption_dump(where, "head=NULL but tail!=NULL", subject);
+		}
+
+		return;
+	}
+
+	if (tail == nullptr) {
+		hrt_corruption_dump(where, "head!=NULL but tail=NULL", subject);
+	}
+
+	struct sq_entry_s *n = head;
+
+	int count = 0;
+
+	bool reached_tail = false;
+
+	while (n != nullptr) {
+		if (++count > kMaxNodes) {
+			hrt_corruption_dump(where, "queue exceeded kMaxNodes (cycle?)", subject);
+		}
+
+		if (n == tail) {
+			reached_tail = true;
+
+			if (n->flink != nullptr) {
+				hrt_corruption_dump(where, "tail->flink != NULL", subject);
+			}
+
+			break;
+		}
+
+		n = n->flink;
+	}
+
+	if (!reached_tail) {
+		hrt_corruption_dump(where, "tail not reachable from head", subject);
+	}
+}
+#else
+// No-op when the integrity check is disabled. Call sites stay unchanged.
+static inline void hrt_check_queue(const char *, const struct hrt_call *) {}
+#endif
 
 /*
  * Get absolute time.
@@ -134,7 +245,10 @@ void hrt_store_absolute_time(volatile hrt_abstime *t)
  */
 bool	hrt_called(struct hrt_call *entry)
 {
-	return (entry->deadline == 0);
+	hrt_lock();
+	bool result = (entry->deadline == 0);
+	hrt_unlock();
+	return result;
 }
 
 /*
@@ -143,7 +257,9 @@ bool	hrt_called(struct hrt_call *entry)
 void	hrt_cancel(struct hrt_call *entry)
 {
 	hrt_lock();
+	hrt_check_queue("hrt_cancel:enter", entry);
 	sq_rem(&entry->link, &callout_queue);
+	hrt_check_queue("hrt_cancel:after sq_rem", entry);
 	entry->deadline = 0;
 
 	/* if this is a periodic call being removed by the callout, prevent it from
@@ -162,13 +278,13 @@ static void hrt_latency_update()
 	/* bounded buckets */
 	for (index = 0; index < LATENCY_BUCKET_COUNT; index++) {
 		if (latency <= latency_buckets[index]) {
-			latency_counters[index]++;
+			__atomic_fetch_add(&latency_counters[index], 1, __ATOMIC_RELAXED);
 			return;
 		}
 	}
 
 	/* catch-all at the end */
-	latency_counters[index]++;
+	__atomic_fetch_add(&latency_counters[index], 1, __ATOMIC_RELAXED);
 }
 
 /*
@@ -198,11 +314,15 @@ void	hrt_init()
 {
 	sq_init(&callout_queue);
 
-	int sem_ret = px4_sem_init(&_hrt_lock, 0, 1);
+	pthread_mutexattr_t attr;
+	pthread_mutexattr_init(&attr);
+	pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
 
-	if (sem_ret) {
-		PX4_ERR("SEM INIT FAIL: %s", strerror(errno));
+	if (pthread_mutex_init(&_hrt_lock, &attr) != 0) {
+		PX4_ERR("hrt mutex init failed: %s", strerror(errno));
 	}
+
+	pthread_mutexattr_destroy(&attr);
 
 	memset(&_hrt_work, 0, sizeof(_hrt_work));
 }
@@ -212,11 +332,14 @@ hrt_call_enter(struct hrt_call *entry)
 {
 	struct hrt_call	*call, *next;
 
+	hrt_check_queue("hrt_call_enter:enter", entry);
+
 	call = (struct hrt_call *)sq_peek(&callout_queue);
 
 	if ((call == nullptr) || (entry->deadline < call->deadline)) {
 		sq_addfirst(&entry->link, &callout_queue);
 		//if (call != nullptr) PX4_INFO("call enter at head, reschedule (%lu %lu)", entry->deadline, call->deadline);
+		hrt_check_queue("hrt_call_enter:after sq_addfirst", entry);
 		/* we changed the next deadline, reschedule the timer event */
 		hrt_call_reschedule();
 
@@ -227,6 +350,7 @@ hrt_call_enter(struct hrt_call *entry)
 			if ((next == nullptr) || (entry->deadline < next->deadline)) {
 				//lldbg("call enter after head\n");
 				sq_addafter(&call->link, &entry->link, &callout_queue);
+				hrt_check_queue("hrt_call_enter:after sq_addafter", entry);
 				break;
 			}
 		} while ((call = next) != nullptr);
@@ -241,6 +365,13 @@ hrt_call_enter(struct hrt_call *entry)
 static void
 hrt_tim_isr(void *p)
 {
+	// Take the HRT lock for the whole "tick": latency_actual / latency_baseline
+	// are also written from hrt_call_reschedule() under this lock from other
+	// threads (any caller of hrt_call_every / hrt_call_after etc.), so reading
+	// them in hrt_latency_update() outside the lock is a data race. The mutex
+	// is recursive, so the nested acquire inside hrt_call_invoke() is fine.
+	hrt_lock();
+
 	/* grab the timer for latency tracking purposes */
 	latency_actual = hrt_absolute_time();
 
@@ -249,8 +380,6 @@ hrt_tim_isr(void *p)
 
 	/* run any callouts that have met their deadline */
 	hrt_call_invoke();
-
-	hrt_lock();
 
 	/* and schedule the next interrupt */
 	hrt_call_reschedule();
@@ -323,8 +452,11 @@ hrt_call_internal(struct hrt_call *entry, hrt_abstime deadline, hrt_abstime inte
 	   queue for the uninitialised entry->link but we don't do
 	   anything actually unsafe.
 	*/
+	hrt_check_queue("hrt_call_internal:enter", entry);
+
 	if (entry->deadline != 0) {
 		sq_rem(&entry->link, &callout_queue);
+		hrt_check_queue("hrt_call_internal:after sq_rem", entry);
 	}
 
 #if 1
@@ -390,7 +522,13 @@ hrt_call_invoke()
 	struct hrt_call	*call;
 	hrt_abstime deadline;
 
+	// Instrumentation
+	static hrt_abstime last_diag_time = 0;
+	int callouts_fired = 0;
+	hrt_abstime max_lateness = 0;
+
 	hrt_lock();
+	hrt_check_queue("hrt_call_invoke:enter", nullptr);
 
 	while (true) {
 		/* get the current time */
@@ -406,7 +544,16 @@ hrt_call_invoke()
 			break;
 		}
 
+		hrt_abstime lateness = now - call->deadline;
+
+		if (lateness > max_lateness) {
+			max_lateness = lateness;
+		}
+
+		callouts_fired++;
+
 		sq_rem(&call->link, &callout_queue);
+		hrt_check_queue("hrt_call_invoke:after sq_rem", call);
 		//PX4_INFO("call pop");
 
 		/* save the intended deadline for periodic calls */
@@ -416,14 +563,19 @@ hrt_call_invoke()
 		call->deadline = 0;
 
 		/* invoke the callout (if there is one) */
-		if (call->callout) {
-			// Unlock so we don't deadlock in callback
-			hrt_unlock();
+		hrt_callout callout = call->callout;
+		void *arg = call->arg;
 
-			//PX4_INFO("call %p: %p(%p)", call, call->callout, call->arg);
-			call->callout(call->arg);
-
-			hrt_lock();
+		if (callout) {
+			// We hold _hrt_lock across the callout. Previously we unlocked
+			// here to let callbacks re-enter hrt_call_*, but that exposes the
+			// callout queue to other threads while the current entry is mid-
+			// invocation (removed from the queue but about to be re-inserted
+			// by the periodic path below). Under load that caused list
+			// corruption — entries orphaned with stale flink, queue torn.
+			// _hrt_lock is now a recursive mutex, so same-thread re-entry
+			// from the callback is safe.
+			callout(arg);
 		}
 
 		/* if the callout has a non-zero period, it has to be re-entered */
@@ -441,6 +593,19 @@ hrt_call_invoke()
 	}
 
 	hrt_unlock();
+
+	// Instrumentation: warn when callouts are significantly late
+	if (max_lateness > 10000) { // > 10ms sim time
+		hrt_abstime now = hrt_absolute_time();
+
+		if (now - last_diag_time > 1000000) { // max once per second sim time
+			PX4_WARN("hrt_callout: %d fired, max late=%llums sim_t=%.3fs",
+				 callouts_fired,
+				 (unsigned long long)(max_lateness / 1000),
+				 (double)now / 1e6);
+			last_diag_time = now;
+		}
+	}
 }
 
 int px4_clock_gettime(clockid_t clk_id, struct timespec *tp)
