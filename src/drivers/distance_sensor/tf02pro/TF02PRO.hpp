@@ -42,7 +42,9 @@
 #include <px4_platform_common/px4_config.h>
 #include <px4_platform_common/i2c_spi_buses.h>
 #include <lib/drivers/rangefinder/PX4Rangefinder.hpp>
+#if defined(CONFIG_I2C)
 #include <drivers/device/i2c.h>
+#endif
 #include <drivers/drv_hrt.h>
 #include <lib/perf/perf_counter.h>
 
@@ -55,6 +57,7 @@
 
 #define TF02PRO_CONVERSION_INTERVAL 		100000	// 100 ms for one sensor.
 
+#if defined(CONFIG_I2C)
 class TF02PRO : public device::I2C, public I2CSPIDriver<TF02PRO>
 {
 public:
@@ -91,3 +94,12 @@ private:
 	perf_counter_t _comms_errors{perf_alloc(PC_COUNT, MODULE_NAME": com_err")};
 	perf_counter_t _sample_perf{perf_alloc(PC_ELAPSED,  MODULE_NAME": read")};
 };
+
+#else
+class TF02PRO
+{
+public:
+	static void print_usage();
+};
+
+#endif
