@@ -186,7 +186,7 @@
 #define ADC_ADC3_6V6_CHANNEL                    /* PC2  */  ADC3_CH(12)
 #define ADC_BATTERY1_VOLTAGE_CHANNEL            /* PC3  */  ADC1_CH(13)  /* PC3_C mapped to ADC1 via SYSCFG */
 #define ADC_BATTERY_VOLTAGE_CHANNEL             ADC_BATTERY1_VOLTAGE_CHANNEL  /* Alias for board_common.h */
-#define ADC_BATTERY_CURRENT_CHANNEL             -1  /* No current sensing */
+#define ADC_BATTERY_CURRENT_CHANNEL             (-1)  /* No current sensing */
 #define ADC_SCALED_VDD_3V3_SENSORS4_CHANNEL     /* PF12 */  ADC1_CH(6)
 #define ADC_HW_VER_SENSE_CHANNEL                /* PH3  */  ADC3_CH(14)
 #define ADC_HW_REV_SENSE_CHANNEL                /* PH4  */  ADC3_CH(15)
