@@ -43,16 +43,24 @@ To use the Inertial Labs driver:
 
 1. Build the firmware with the [ilabs](../modules/modules_driver_ins.md#ilabs) module.
 
-   The module is included by default for many boards.
-   You can check by searching for the keys `CONFIG_COMMON_INS` (all INS drivers) and `CONFIG_DRIVERS_INS_ILABS` (ilabs driver) in the [default.px4board](https://github.com/PX4/PX4-Autopilot/blob/main/boards/px4/fmu-v6c/default.px4board#L25) configuration file for your target board.
+   Make sure the UART RX-buffer for the serial port connected to the INS is at least **600 bytes**.
 
-   If it is not present, you can add the key to your `default.px4board` file, or include it using the [kconfig board configuration](../hardware/porting_guide_config.md#px4-board-configuration-kconfig): Drivers -> INS -> ilabs.
+   ::: tip
+   For example, when using TELEM2 on Pixhawk 6X, add the following setting to [defconfig](https://github.com/PX4/PX4-Autopilot/blob/main/boards/px4/fmu-v6x/nuttx-config/nsh/defconfig):
+   `CONFIG_UART5_RXBUFSIZE=600`
+   :::
+
+   You should enable `CONFIG_DRIVERS_INS_ILABS` (ilabs driver) in the [default.px4board](https://github.com/PX4/PX4-Autopilot/blob/main/boards/px4/fmu-v6c/default.px4board#L25) configuration file for your target board.
+   Or you can also enable the Inertial Labs driver using the [kconfig board configuration](../hardware/porting_guide_config.md#px4-board-configuration-kconfig) interface: Drivers -> INS -> ilabs.
 
 1. [Set the parameter](../advanced_config/parameters.md) [SENS_ILABS_CFG](../advanced_config/parameter_reference.md#SENS_ILABS_CFG) to the hardware port connected to the sensor, such as a spare `GPS` or `TELEM`.
    Make sure that nothing else is configured to use the port (for more information see [Serial Port Configuration](../peripherals/serial_configuration.md)).
 1. Restart PX4.
 1. Configure driver as either an external INS or to provide raw data:
    - For external INS, set [ILABS_MODE](../advanced_config/parameter_reference.md#ILABS_MODE) to `INS`.
+
+      In this case, the [EKF2_EN](../advanced_config/parameter_reference.md#EKF2_EN), [SENS_IMU_MODE](../advanced_config/parameter_reference.md#SENS_IMU_MODE), and [SENS_MAG_MODE](../advanced_config/parameter_reference.md#SENS_MAG_MODE) parameters are disabled at startup (set to `0`). Аnd the INS's internal EKF is used for orientation.
+
    - For raw inertial sensors, set [ILABS_MODE](../advanced_config/parameter_reference.md#ILABS_MODE) to `Sensors Only`.
 
      You can then prioritize inertial labs sensors using [CAL_GYROn_PRIO](../advanced_config/parameter_reference.md#CAL_GYRO0_PRIO), [CAL_ACCn_PRIO](../advanced_config/parameter_reference.md#CAL_ACC0_PRIO), [CAL_BAROn_PRIO](../advanced_config/parameter_reference.md#CAL_BARO0_PRIO), [CAL_MAGn_PRIO](../advanced_config/parameter_reference.md#CAL_MAG0_PRIO), where `n` is the instance number of the IMU component (0, 1, etc.).
@@ -81,12 +89,14 @@ These uORB topics are published:
 - [sensor_mag](../msg_docs/SensorMag.md)
 - [sensor_baro](../msg_docs/SensorBaro.md)
 - [sensor_gps](../msg_docs/SensorGps.md)
-
-If enabled as an external INS, publishes:
-
 - [vehicle_local_position](../msg_docs/VehicleLocalPosition.md)
 - [vehicle_global_positon](../msg_docs/VehicleGlobalPosition.md)
 - [vehicle_attitude](../msg_docs/VehicleAttitude.md)
+
+If enabled as an external INS, also publishes:
+
+- [estimator_status](../msg_docs/EstimatorStatus.md)
+- [estimator_status_flags](../msg_docs/EstimatorStatusFlags.md)
 
 If enabled as external sensor only:
 
