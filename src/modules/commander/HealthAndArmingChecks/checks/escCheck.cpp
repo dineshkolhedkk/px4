@@ -82,6 +82,10 @@ void EscChecks::checkAndReport(const Context &context, Report &reporter)
 		uint16_t mask = 0;
 
 		if (_param_com_arm_chk_escs.get() > 0) {
+			if (_param_com_esc_ot_warn.get() >= FLT_EPSILON) {
+				checkEscTemperature(esc_status);
+			}
+
 			mask |= checkEscOnline(context, reporter, esc_status, now);
 			mask |= checkEscStatus(context, reporter, esc_status);
 		}
@@ -212,6 +216,24 @@ uint16_t EscChecks::checkEscStatus(const Context &context, Report &reporter, con
 	}
 
 	return mask;
+}
+
+void EscChecks::checkEscTemperature(esc_status_s &esc_status)
+{
+	const float temperature_threshold = _param_com_esc_ot_warn.get();
+
+	for (int esc_index = 0; esc_index < esc_status_s::CONNECTED_ESC_MAX; esc_index++) {
+		if (!math::isInRange(esc_status.esc[esc_index].actuator_function,
+				     esc_report_s::ACTUATOR_FUNCTION_MOTOR1, esc_report_s::ACTUATOR_FUNCTION_MOTOR_MAX)) {
+			continue;
+		}
+
+		const float temperature = esc_status.esc[esc_index].esc_temperature;
+
+		if (PX4_ISFINITE(temperature) && temperature > temperature_threshold) {
+			esc_status.esc[esc_index].failures |= (1 << static_cast<uint8_t>(esc_fault_reason_t::esc_warn_temp));
+		}
+	}
 }
 
 uint16_t EscChecks::checkMotorStatus(const Context &context, Report &reporter, const esc_status_s &esc_status, hrt_abstime now)

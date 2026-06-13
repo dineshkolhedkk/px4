@@ -57,9 +57,10 @@ private:
 	uint16_t checkEscStatus(const Context &context, Report &reporter, const esc_status_s &esc_status);
 	uint16_t checkMotorStatus(const Context &context, Report &reporter, const esc_status_s &esc_status, hrt_abstime now);
 	void updateEscsStatus(const Context &context, Report &reporter, const esc_status_s &esc_status, hrt_abstime now);
+	void checkEscTemperature(esc_status_s &esc_status);
+
 
 	static constexpr hrt_abstime ESC_TIMEOUT_US = 400_ms;
-
 	uORB::Subscription _esc_status_sub{ORB_ID(esc_status)};
 	uORB::Subscription _actuator_motors_sub{ORB_ID(actuator_motors)};
 
@@ -76,5 +77,6 @@ private:
 					(ParamBool<px4::params::FD_ACT_EN>) _param_fd_act_en,
 					(ParamFloat<px4::params::MOTFAIL_C2T>) _param_motfail_c2t,
 					(ParamFloat<px4::params::MOTFAIL_TIME>) _param_motfail_time,
-					(ParamFloat<px4::params::MOTFAIL_OFF>) _param_motfail_off);
+					(ParamFloat<px4::params::MOTFAIL_OFF>) _param_motfail_off,
+					(ParamFloat<px4::params::COM_ESC_OT_WARN>) _param_com_esc_ot_warn);
 };
