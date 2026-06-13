@@ -33,6 +33,10 @@
 
 add_subdirectory(MissionFeasibility)
 
+if(CONFIG_NAVIGATOR_ADSB)
+	add_subdirectory(DetectAndAvoid)
+endif()
+
 if(BUILD_TESTING)
 	add_subdirectory(test)
 endif()
@@ -62,6 +66,18 @@ if(CONFIG_MODE_NAVIGATOR_VTOL_TAKEOFF)
 		vtol_takeoff.cpp)
 endif()
 
+set(NAVIGATOR_DEPS
+	dataman_client
+	geo
+	motion_planning
+	mission_feasibility_checker
+	rtl_time_estimator
+)
+
+if(CONFIG_NAVIGATOR_ADSB)
+	list(APPEND NAVIGATOR_DEPS adsb detect_and_avoid)
+endif()
+
 px4_add_module(
 	MODULE modules__navigator
 	MAIN navigator
@@ -74,10 +90,5 @@ px4_add_module(
 		rtl_params.yaml
 		vtol_takeoff_params.yaml
 	DEPENDS
-		dataman_client
-		geo
-		adsb
-		motion_planning
-		mission_feasibility_checker
-		rtl_time_estimator
+		${NAVIGATOR_DEPS}
 	)

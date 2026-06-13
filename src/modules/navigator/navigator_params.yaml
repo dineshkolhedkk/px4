@@ -66,10 +66,10 @@ parameters:
       increment: 0.5
     NAV_TRAFF_AVOID:
       description:
-        short: Set traffic avoidance mode
+        short: Set traffic avoidance action
         long: |-
-          Enabling this will allow the system to respond
-          to transponder data from e.g. ADSB transponders
+          Action requested for a crosstrack traffic conflict.
+          Runtime changes apply on later conflict level transitions.
       type: enum
       values:
         0: Disabled
@@ -77,23 +77,27 @@ parameters:
         2: Return mode
         3: Land mode
         4: Position Hold mode
+        5: Terminate
       default: 1
+      min: 0
+      max: 5
     NAV_TRAFF_A_HOR:
       description:
-        short: Set NAV TRAFFIC AVOID horizontal distance
-        long: Defines a crosstrack horizontal distance
+        short: Crosstrack conflict horizontal distance
       type: float
       default: 500
       unit: m
       min: 500
+      reboot_required: true
     NAV_TRAFF_A_VER:
       description:
-        short: Set NAV TRAFFIC AVOID vertical distance
+        short: Crosstrack conflict vertical distance
       type: float
       default: 500
       unit: m
       min: 10
       max: 500
+      reboot_required: true
     NAV_TRAFF_COLL_T:
       description:
         short: Estimated time until collision
@@ -105,6 +109,7 @@ parameters:
       unit: s
       min: 1
       max: 900000000
+      reboot_required: true
     NAV_FORCE_VT:
       description:
         short: Force VTOL mode takeoff and land
